@@ -10,13 +10,12 @@ import warnings
 
 warnings.filterwarnings("ignore")
 
-# Page Configuration
+# 页面配置
 st.set_page_config(page_title="Breast Cancer Bone Metastasis Prediction", layout="wide")
 st.title("Breast Cancer Bone Metastasis Prediction Model")
 
 # ==========================================
-# 1. Define New Model Architecture 
-# (Must match the training script exactly)
+# 1. 定义新模型架构 (AutoInt)
 # ==========================================
 
 class MultiHeadSelfAttention(nn.Module):
@@ -42,9 +41,9 @@ class MultiHeadSelfAttention(nn.Module):
         return x
 
 class AutoInt(nn.Module):
-    def __init__(self, num_cont, cat_dims, embed_dim=32, num_heads=4, num_layers=3, dropout=0.2):
+    def __init__(self, num_cont, cat_dims, embed_dim=16, num_heads=2, num_layers=4, dropout=0.1):
         super().__init__()
-        # Ensure embed_dim is divisible by num_heads (Logic from new training script)
+        # 确保 embed_dim 能被 num_heads 整除
         if embed_dim % num_heads != 0:
             new_embed_dim = max(8, (embed_dim // num_heads) * num_heads)
             embed_dim = new_embed_dim
@@ -77,38 +76,38 @@ class AutoInt(nn.Module):
         return self.output(x)
 
 # ==========================================
-# 2. Resource Loading
+# 2. 加载资源 (Load Resources)
 # ==========================================
 
 @st.cache_resource
 def load_resources():
-    # 1. Define Category Dimensions
-    # These MUST match the training data. 
-    # Based on your previous code, these were the dimensions:
-    # [Race, Marital, Income, Laterality, Histology, Grade, PR, Subtype, T, N, NodesEx, NodesPos, Liver, Lung, Rad, Chemo, Surg]
-    # You can update this list if your new training data changed.
+    # 1. 定义类别维度 (Category Dimensions)
+    # 这些维度必须与您的训练数据完全一致。
+    # 这里的列表基于您之前提供的代码 (17个分类变量)
     categories = [3, 4, 4, 2, 3, 4, 2, 4, 4, 4, 6, 6, 2, 2, 2, 2, 4]
 
-    # 2. Load Scaler
+    # 2. 加载标准化器 (Scaler)
     scaler = None
     try:
+        # 请确保您已运行之前的保存代码，并生成了 scaler_new.joblib
         scaler = joblib.load('scaler_new.joblib')
     except Exception as e:
         st.error(f"Failed to load scaler: {e}. Make sure 'scaler_new.joblib' is in the folder.")
         return None, None
 
-    # 3. Load Model
-    # Hyperparameters from your Fold 3 config
+    # 3. 加载模型 (Model)
+    # === 修正部分：使用 fold_results.json 中的正确参数 ===
     model = AutoInt(
         num_cont=3, 
         cat_dims=categories, 
-        embed_dim=32, 
-        num_heads=4, 
-        num_layers=3, 
+        embed_dim=16,   # 修正为 16
+        num_heads=2,    # 修正为 2
+        num_layers=4,   # 修正为 4
         dropout=0.1
     )
     
     try:
+        # 请确保您已将训练好的模型权重重命名为 model_new.pth 并放在同级目录
         model.load_state_dict(torch.load('model_new.pth', map_location=torch.device('cpu')))
         model.eval()
     except Exception as e:
@@ -120,7 +119,7 @@ def load_resources():
 model, scaler = load_resources()
 
 # ==========================================
-# 3. User Interface (English)
+# 3. 用户界面 (User Interface - English)
 # ==========================================
 
 st.sidebar.header("Patient Information")
@@ -133,7 +132,6 @@ time_to_response = st.sidebar.slider("Time from Diagnosis to Treatment (Days)", 
 st.sidebar.subheader("Categorical Variables")
 
 # Mappings (Value displayed to user -> Internal model value)
-# Note: Ensure the internal values (0, 1, 2...) match your LabelEncoder output from training.
 
 race = st.sidebar.selectbox(
     "Race",
@@ -246,7 +244,7 @@ surgery = st.sidebar.selectbox(
 predict_btn = st.sidebar.button("Predict")
 
 # ==========================================
-# 4. Prediction Logic
+# 4. 预测逻辑 (Prediction Logic)
 # ==========================================
 
 st.write("### Model Description")
@@ -257,12 +255,12 @@ if predict_btn:
     if model is None or scaler is None:
         st.error("Model or Scaler not loaded correctly. Please check files.")
     else:
-        # 1. Prepare Data
-        # Continuous
+        # 1. 准备数据
+        # 连续变量
         cont_input = np.array([[age, tumor_size, time_to_response]])
         
-        # Categorical
-        # Note: We subtract 1 from 1-based indices to match 0-based LabelEncoding from training
+        # 分类变量
+        # 注意: 用户输入的 1-based 索引需要减 1 转换为模型训练时的 0-based 索引
         cat_input = np.array([[
             race - 1,
             marital_status - 1,
@@ -270,7 +268,7 @@ if predict_btn:
             laterality - 1,
             histology - 1,
             grade - 1,
-            pr_status, # Already 0/1
+            pr_status, # 已经是 0/1
             breast_subtype - 1,
             t_stage - 1,
             n_stage - 1,
@@ -284,20 +282,20 @@ if predict_btn:
         ]])
 
         try:
-            # 2. Scale Continuous Data
+            # 2. 标准化连续变量
             cont_scaled = scaler.transform(cont_input)
             
-            # 3. Convert to Tensors
+            # 3. 转换为 Tensor
             cat_tensor = torch.tensor(cat_input, dtype=torch.long)
             cont_tensor = torch.tensor(cont_scaled, dtype=torch.float)
 
-            # 4. Predict
+            # 4. 预测
             with torch.no_grad():
                 logits = model(cat_tensor, cont_tensor)
                 prob = torch.sigmoid(logits).item()
                 label = 1 if prob > 0.5 else 0
 
-            # 5. Display Results
+            # 5. 显示结果
             st.write("## Prediction Results")
             col1, col2 = st.columns(2)
 
@@ -309,7 +307,7 @@ if predict_btn:
                 color = "red" if label == 1 else "green"
                 st.markdown(f"### Prediction: :{color}[{result_text}]")
 
-            # Interpretation
+            # 解释
             st.write("### Interpretation")
             if label == 1:
                 st.write("The model predicts a **high risk** of bone metastasis. Further clinical evaluation is recommended.")
